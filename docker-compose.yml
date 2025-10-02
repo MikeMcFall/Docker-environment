@@ -5,6 +5,8 @@ services:
     environment:
       - CLUSTER_NAME=hadoop-cluster
       - CORE_CONF_fs_defaultFS=hdfs://hdfs-namenode:9000
+    env_file:
+      - ./config/hadoop/hadoop-hive.env
     ports:
       - "9870:9870"
     volumes:
@@ -22,9 +24,13 @@ services:
       - CLUSTER_NAME=hadoop-cluster
       - CORE_CONF_fs_defaultFS=hdfs://hdfs-namenode:9000
       - HDFS_CONF_dfs_replication=1
+    ports:
+      - "9864:9864"
     volumes:
       - hdfs-dn-data:/hadoop/dfs/data
       - /mnt/d/OneDrive/Documents/GitHub:/opt/github
+    env_file:
+      - ./config/hadoop/hadoop-hive.env
     networks:
       - hadoopnet
 
@@ -36,9 +42,15 @@ services:
     ports:
       - "7077:7077"
       - "8080:8080"
+    env_file:
+      - ./config/hadoop/hadoop-hive.env
+    depends_on:
+      - hive-server
     volumes:
       - /mnt/d/OneDrive/Documents/GitHub:/opt/github
       - ./spark-events:/tmp/spark-events
+      - ./config/spark_conf/hadoop:/etc/hadoop/conf/
+      - ./config/spark_conf/hive/hive-site.xml:/usr/bin/spark-3.0.0-bin-hadoop3.2/conf/hive-site.xml
     networks:
       - hadoopnet
 
@@ -49,9 +61,15 @@ services:
       - spark-master
     environment:
       - SPARK_MODE=worker
-      - SPARK_MASTER_URL=spark://spark-master:7077
+      - SPARK_MASTER_URL=spark://spark-master:7077     
+    ports:
+      - 8081:8081
+    env_file:
+      - ./config/hadoop/hadoop-hive.env
     volumes:
       - /mnt/d/OneDrive/Documents/GitHub:/opt/github
+      - ./config/spark_conf/hadoop:/etc/hadoop/conf/
+      - ./config/spark_conf/hive/hive-site.xml:/usr/bin/spark-3.0.0-bin-hadoop3.2/conf/hive-site.xml
     networks:
       - hadoopnet
 
@@ -59,10 +77,12 @@ services:
     image: jupyter/pyspark-notebook:spark-3.2.1
     container_name: jupyter-notebook
     ports:
-      - "8888:8888"
+      - "8887:8888"
       - "4055:4040"
+      - "8889:8889"
+      - "4040:4040"
     volumes:
-      - ./notebooks:/home/jovyan/work
+      - /mnt/d/OneDrive/Documents/GitHub:/home/jovyan/work
       - /mnt/d/OneDrive/Documents/GitHub:/opt/github
       - ./spark-events:/tmp/spark-events
     depends_on:
@@ -107,7 +127,7 @@ services:
       - /mnt/d/OneDrive/Documents/GitHub/airflow-dags:/opt/airflow/dags
       - /mnt/d/OneDrive/Documents/GitHub:/opt/github
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./hadoop-config/core-site1.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
     networks:
       - hadoopnet
     command: >
@@ -134,7 +154,7 @@ services:
       - /mnt/d/OneDrive/Documents/GitHub/airflow-dags:/opt/airflow/dags
       - /mnt/d/OneDrive/Documents/GitHub:/opt/github
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./hadoop-config/core-site1.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
     networks:
       - hadoopnet
     command: >
@@ -142,10 +162,105 @@ services:
         while ! airflow db check 2>/dev/null; do echo 'Waiting for DB init...'; sleep 2; done &&
         airflow scheduler"
 
+  hive-server:
+    image: fjardim/hive
+    container_name: hive-server
+    hostname: hive_server
+    env_file:
+      - ./config/hadoop/hadoop-hive.env
+    environment:
+      HIVE_CORE_CONF_javax_jdo_option_ConnectionURL: "jdbc:postgresql://hive-metastore/metastore"
+      SERVICE_PRECONDITION: "hive-metastore:9083"
+    ports:
+      - "10000:10000"
+    networks:
+      - hadoopnet
+    depends_on:
+      - hive-metastore
+    deploy:
+      resources:
+        limits:
+          memory: 500m
+  
+  hive-metastore:
+    image: fjardim/hive
+    container_name: hive_metastore
+    hostname: hive_metastore
+    env_file:
+      - ./config/hadoop/hadoop-hive.env
+    command: /opt/hive/bin/hive --service metastore
+    environment:
+      SERVICE_PRECONDITION: "hdfs-namenode:9870 hdfs-datanode:9864 hive-metastore-postgresql:5432"
+    ports:
+      - "9083:9083"
+    networks:
+      - hadoopnet
+    depends_on:
+      - hive-metastore-postgresql
+    deploy:
+      resources:
+        limits:
+          memory: 500m
+  
+  hive-metastore-postgresql:
+    image: fjardim/hive-metastore
+    container_name: hive-metastore-postgresql
+    hostname: hive_metastore_postgresql
+    volumes:
+      - hive-postgresql:/var/lib/postgresql/data
+    networks:
+      - hadoopnet
+    depends_on:
+      - hdfs-datanode
+    deploy:
+      resources:
+        limits:
+          memory: 500m
+
+  hue:
+    image: fjardim/hue
+    hostname: hue
+    container_name: hue
+    ports:
+    - "8888:8888"
+    volumes:
+      - ./config/hue/hue-overrides.ini:/usr/share/hue/desktop/conf/z-hue.ini
+    networks:
+      - hadoopnet
+    depends_on:
+      - database
+    deploy:
+      resources:
+        limits:
+          memory: 500m
+
+  database:
+    image: fjardim/mysql
+    container_name: database
+    hostname: database
+    ports:
+        - "33061:3306"
+    deploy:
+      resources:
+        limits:
+          memory: 500m
+    command: mysqld --innodb-flush-method=O_DSYNC --innodb-use-native-aio=OFF --init-file /data/application/init.sql
+    volumes:
+        - ./config/mysql/data:/var/lib/mysql
+        - ./config/mysql/init.sql:/data/application/init.sql
+    networks:
+      - hadoopnet
+    environment:
+        MYSQL_ROOT_USER: root
+        MYSQL_ROOT_PASSWORD: secret
+        MYSQL_DATABASE: hue
+        MYSQL_USER: root
+        MYSQL_PASSWORD: secret
 volumes:
   postgres_data:
   hdfs-nn-data:
   hdfs-dn-data:
+  hive-postgresql:
 
 networks:
   hadoopnet:

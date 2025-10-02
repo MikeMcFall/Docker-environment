@@ -1,0 +1,2 @@
+This in mainly a copy of the environment used in this course (https://www.udemy.com/course/data-engineering-projects-with-pyspark-2025). 
+I have changed some of the mounted volumes and added a hive database using the following repository as a template https://github.com/Wittline/apache-spark-docker .
