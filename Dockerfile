@@ -1,36 +1,15 @@
-FROM apache/airflow:2.7.2-python3.8
-
+FROM apache/airflow:3.1.0
 USER root
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+         openjdk-17-jre-headless  \
+         gcc \
+         heimdal-dev \
+  && apt-get autoremove -yqq --purge \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
 
-# ----------------------------
-#  Install Java and Spark
-# ----------------------------
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends openjdk-11-jdk curl wget vim && \
-    curl -fSL https://archive.apache.org/dist/spark/spark-3.2.1/spark-3.2.1-bin-hadoop3.2.tgz \
-    | tar -xz -C /opt/ && \
-    mv /opt/spark-3.2.1-bin-hadoop3.2 /opt/spark
-
-ENV JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
-ENV SPARK_HOME=/opt/spark
-ENV PATH="${PATH}:${SPARK_HOME}/bin"
-
-# ----------------------------
-#  Install Hadoop CLI (HDFS)
-# ----------------------------
-RUN wget https://downloads.apache.org/hadoop/common/hadoop-3.3.6/hadoop-3.3.6.tar.gz && \
-    tar -xvzf hadoop-3.3.6.tar.gz -C /opt/ && \
-    ln -s /opt/hadoop-3.3.6 /opt/hadoop && \
-    rm hadoop-3.3.6.tar.gz && \
-    echo 'export HADOOP_HOME=/opt/hadoop' >> ~/.bashrc && \
-    echo 'export PATH=$PATH:/opt/hadoop/bin' >> ~/.bashrc
-
-ENV HADOOP_HOME=/opt/hadoop
-ENV PATH="${PATH}:${HADOOP_HOME}/bin"
-
-# ----------------------------
-# 🔁Switch back to airflow user and install Python reqs
-# ----------------------------
 USER airflow
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 COPY requirements.txt /
-RUN pip install --no-cache-dir -r /requirements.txt
+RUN pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" -r /requirements.txt

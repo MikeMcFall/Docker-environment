@@ -1,3 +1,4 @@
-apache-airflow-providers-apache-spark==4.1.1
-pyspark==3.2.1
-camelot-py=1.0.9
+apache-airflow-providers-apache-hdfs
+apache-airflow-providers-apache-spark==5.3.2
+apache-airflow-providers-apache-hive==9.1.2
+camelot-py==1.0.9
